@@ -161,6 +161,7 @@ table.map td:first-child{white-space:nowrap;font-weight:700}
     <div class="grp">
       <button id="bMode" title="選玩法：一個人或多人">👥 <span class="long">玩法</span></button>
       <button id="bCam" title="選用：用網路攝影機，捏合拇指和食指作畫">📷 <span class="long">手勢</span></button>
+      <button id="bHand" title="選擇哪一隻手拿色輪（另一隻手畫畫）">✋ <span id="bHandTxt">左手調色・右手畫</span></button>
       <button id="bSyl" title="課綱對應">📘 <span class="long">課綱對應</span><span class="brief">課綱</span></button>
     </div>
   </div>
@@ -180,7 +181,7 @@ table.map td:first-child{white-space:nowrap;font-weight:700}
       <button class="pb wide" id="bUndo2" title="復原上一筆">↶ 復原</button>
       <div class="ptxt phelp">點一下＝點<br>隨手畫＝線<br>圍成一圈＝面</div>
     </div>
-    <div id="stage"><canvas id="cv" width="1600" height="800" aria-label="畫布：左到右是時間，越高音越高"></canvas><div class="toast" id="toast"></div><video id="camv" playsinline muted aria-label="攝影機畫面"></video><div id="camHelp"><b>手勢操作</b><br>👌 拇指食指<b>捏合</b>＝下筆，放開＝收筆<br>🖐 <b>張開手掌</b>：叫出掌上色輪（兩隻手時色輪跟著張開的手）<br>👉 指著按鈕<b>捏一下</b>或<b>停一秒</b>＝選取<br>✌ <b>比 YA 上下移動</b>＝調筆刷大小</div></div>
+    <div id="stage"><canvas id="cv" width="1600" height="800" aria-label="畫布：左到右是時間，越高音越高"></canvas><div class="toast" id="toast"></div><video id="camv" playsinline muted aria-label="攝影機畫面"></video><div id="camHelp"><b>手勢操作</b>（<span id="camHand"></span>）<br>🎨 <b>調色手</b>：色輪跟著這隻手；比 ✌ YA 上下移動＝調筆刷大小<br>✍️ <b>畫畫手</b>：拇指食指<b>捏合</b>＝下筆，放開＝收筆<br>👉 畫畫手指著色輪或按鈕<b>捏一下</b>或<b>停一秒</b>＝選取</div></div>
     <div id="compact">
       <div class="cl"><div id="cTurn"></div><div id="cLive"></div><div id="cTip" class="small"></div></div>
       <button class="btn" id="bLesson">🎼 音樂課面板</button>
@@ -255,7 +256,7 @@ table.map td:first-child{white-space:nowrap;font-weight:700}
       <button class="opt" data-s="ode">一起畫《歡樂頌》<small>貝多芬，級進旋律</small></button>
       <button class="opt" data-s="auld">一起畫《驪歌》<small>弱起與附點節奏</small></button>
     </div>
-    <p class="small">選用：按上方「📷 手勢」可以用網路攝影機作畫，拇指和食指捏合就是下筆；不開攝影機也能用滑鼠完整操作。</p>
+    <p class="small">選用：按上方「📷 手勢」可以用網路攝影機作畫：一隻手拿色輪（選顏色、材質、大小），另一隻手捏合拇指和食指畫畫；按「✋」可以換成另一隻手調色。不開攝影機也能用滑鼠完整操作。</p>
     <p class="small">跨裝置連線（每位學生用自己的手機一起畫）需要伺服器，這個單檔版不做；多人是在同一台電腦或投影上輪流。</p>
     <div class="row">
       <button class="btn alt" id="bStartEx">先看範例</button>
@@ -354,7 +355,7 @@ const SONGS = {
 
 /* ================= 狀態 ================= */
 const S = {
-  color:'yellow', w:10, mat:'smooth', pace:1, hint:true,
+  color:'yellow', w:10, mat:'smooth', ctrl:'left', pace:1, hint:true,
   song:'', shapes:[], undo:[], nextId:1,
   players:1, mode:'turn', cur:0,
   playing:null, ripples:[], drags:new Map(), reveal:null, lastCard:null
@@ -825,13 +826,13 @@ cv.addEventListener('pointercancel', ev => { S.drags.delete('p' + ev.pointerId);
 
 /* ================= 網路攝影機手勢（選用） ================= */
 // MediaPipe 手部追蹤。鏡像的攝影機畫面淡淡地鋪在畫布下，手的骨架畫在上面，看得到手在哪裡。
-// 捏合＝下筆；張開手掌＝掌上色輪；指著按鈕捏一下或停一秒＝選取；比 YA 上下移動＝調筆刷大小。
+// 一隻手拿色輪（調色手，比 YA 上下移動＝調大小），另一隻手畫畫（捏合＝下筆；指著按鈕捏一下或停一秒＝選取）。
 const MP_VER = '0.10.14';
 const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-const PINCH_DOWN = .32, PINCH_UP = .45, DWELL = 900, PALM_HOLD = 600;
+const PINCH_DOWN = .28, PINCH_UP = .48, DWELL = 900, LOST_MS = 300;
 const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const CAM = {on:false, lm:null, stream:null, last:-1, hands:[], vis:[]};
+const CAM = {on:false, lm:null, stream:null, last:-1, hands:[], vis:[], sides:[], tracked:[]};
 const HP = {on:false, mode:null, owner:-1, x:0, y:0, until:0, offT:0};
 function videoRect(){ // 攝影機畫面以「填滿」方式對到整個螢幕（和背景鏡像一致）
   const v = $('camv'), vw = v.videoWidth || 640, vh = v.videoHeight || 480, k = Math.max(innerWidth / vw, innerHeight / vh);
@@ -854,78 +855,104 @@ function showHP(on, x, y){
   HP.on = on; $('hpal').classList.toggle('on', on);
   if (on){ HP.x = Math.max(150, Math.min(innerWidth - 150, x)); HP.y = Math.max(150, Math.min(innerHeight - 150, y)); $('hpal').style.left = HP.x + 'px'; $('hpal').style.top = HP.y + 'px'; }
 }
-function onHands(list, now){ // list：每隻手 21 個關鍵點（0–1 正規化座標）
+// 追蹤（參考水墨弦琴）：每隻手用手腕位置跟上一格配對，不會因為順序對調而換手；
+// 關鍵點做「慢動作穩、快動作跟得上」的平滑；手短暫消失 0.3 秒內不算放開，筆畫不會斷。
+function track(found, now, labels){
+  const T = CAM.tracked, free = new Set(T), S2 = innerHeight / 900;
+  found.forEach((pts, j) => {
+    let h = null, best = 320 * S2;
+    for (const o of free){ const d = dist(o.pts[0], pts[0]); if (d < best){ best = d; h = o; } }
+    if (h){
+      free.delete(h); const prev = h.pts;
+      h.pts = pts.map((p, i) => { const a = Math.min(1, .3 + dist(p, prev[i]) / (70 * S2)); return [prev[i][0] + (p[0] - prev[i][0]) * a, prev[i][1] + (p[1] - prev[i][1]) * a]; });
+      h.age++;
+    } else {
+      h = {pts, age:1, id:(CAM.nid = (CAM.nid || 0) + 1)};
+      const other = T.find(o => o !== h && now - o.seen < LOST_MS);
+      const l = labels && labels[j];
+      h.side = other ? (other.side === 'left' ? 'right' : 'left') : l === 'Left' ? 'right' : l === 'Right' ? 'left' : (pts[9][0] < innerWidth / 2 ? 'left' : 'right');
+      T.push(h);
+    }
+    h.seen = now;
+  });
+  for (const h of [...T]) if (now - h.seen > LOST_MS) T.splice(T.indexOf(h), 1);
+  // 兩隻手都在時，若左右判斷衝突，依螢幕位置校正（鏡像畫面：螢幕左邊＝使用者左手）
+  if (T.length === 2 && T[0].side === T[1].side){ const [a, b] = T[0].pts[9][0] <= T[1].pts[9][0] ? [T[0], T[1]] : [T[1], T[0]]; a.side = 'left'; b.side = 'right'; }
+  return T.filter(h => h.seen === now).slice(0, 2); // 只用這一格真的看到的手
+}
+function onHands(list, now, labels){ // list：每隻手 21 個關鍵點（0–1 正規化座標）；labels：MediaPipe 的 'Left'/'Right'
   now = now || performance.now();
-  const hands = list.slice(0, 2).map(toClient);
-  CAM.vis = hands;
-  // 掌上色輪：兩隻手時跟著張開的那隻；一隻手時張開停一下就固定在那裡
-  const palms = hands.map(isPalm);
-  hands.forEach((P, i) => { const st = CAM.hands[i] || (CAM.hands[i] = {}); st.palmT = palms[i] ? (st.palmT || now) : 0; });
-  if (hands.length === 2 && palms.some(Boolean) && !palms.every(Boolean)){
-    const o = palms[0] ? 0 : 1; HP.mode = 'follow'; HP.owner = o; HP.offT = 0;
-    showHP(true, hands[o][9][0], hands[o][9][1] - 40);
-  } else if (HP.on && HP.mode === 'follow'){
-    if (!HP.offT) HP.offT = now;
-    if (now - HP.offT > 400){ showHP(false); HP.mode = null; HP.owner = -1; }
-  } else if (!HP.on && hands.length === 1 && palms[0] && now - CAM.hands[0].palmT > PALM_HOLD){
-    HP.mode = 'pinned'; HP.owner = -1; HP.until = now + 6000; showHP(true, hands[0][9][0], hands[0][9][1]);
+  const T = track(list.slice(0, 2).map(toClient), now, labels);
+  const hands = T.map(h => h.pts), sides = T.map(h => h.side);
+  CAM.vis = hands; CAM.sides = sides;
+  const ci = sides.indexOf(S.ctrl);
+  HP.owner = ci;
+  // 調色手：色輪跟著手；比 YA 上下移動調大小
+  if (ci >= 0){
+    const P = hands[ci], st = CAM.ctrl || (CAM.ctrl = {});
+    showHP(true, P[9][0], P[9][1] - 30);
+    if (isVee(P)){ if (!st.vee) st.vee = {y0:P[8][1], w0:S.w}; setSize(st.vee.w0 + (st.vee.y0 - P[8][1]) / 6); $('hpcTxt').innerHTML = `✌ 大小 ${S.w}`; }
+    else st.vee = null;
+  } else { showHP(false); if (CAM.ctrl) CAM.ctrl.vee = null; }
+  // 畫畫手（固定用 CAM.hands[0] 的狀態，換手也不會斷筆）
+  const di = hands.findIndex((P, i) => i !== ci);
+  const P = hands[di], age = di >= 0 ? T[di].age : 0, st = CAM.hands[0] || (CAM.hands[0] = {}), key = 'hdraw', dot = $('hc0');
+  $('hc1').classList.remove('on');
+  const clearHover = () => { if (st.hover){ st.hover.classList.remove('hhover'); st.hover = null; } };
+  if (P) st.lastSeen = now;
+  if (!P && st.down && now - (st.lastSeen || 0) < LOST_MS) return; // 短暫看不到手：先不收筆
+  if (!P){
+    if (st.down && st.mode === 'draw') endStroke(key);
+    st.down = false; st.mode = null; st.seen = false; clearHover();
+    dot.classList.remove('on', 'down', 'dwell');
+    if (!CAM.on) render(); return;
   }
-  if (HP.on && HP.mode === 'pinned' && now > HP.until){ showHP(false); HP.mode = null; }
-
-  for (let i = 0; i < 2; i++){
-    const P = hands[i], st = CAM.hands[i] || (CAM.hands[i] = {}), key = 'h' + i, dot = $('hc' + i);
-    const clearHover = () => { if (st.hover){ st.hover.classList.remove('hhover'); st.hover = null; } };
-    if (!P || i === HP.owner){
-      if (st.down && st.mode === 'draw') endStroke(key);
-      st.down = false; st.mode = null; st.seen = false; st.vee = null; clearHover();
-      dot.classList.remove('on', 'down', 'dwell'); continue;
-    }
-    let px = (P[4][0] + P[8][0]) / 2, py = (P[4][1] + P[8][1]) / 2;
-    if (st.seen){ px = st.x + (px - st.x) * .5; py = st.y + (py - st.y) * .5; } // 平滑
-    st.x = px; st.y = py; st.seen = true;
-    const el = document.elementFromPoint(px, py);
-    const target = el && el.closest ? el.closest('#hpal button, #palette button, #palette input, #bar button, #compact button') : null;
-    const onCanvas = el === cv;
-    const hov = st.down && st.mode === 'slider' ? st.target : target;
-    if (st.hover !== hov){ clearHover(); if (hov) hov.classList.add('hhover'); st.hover = hov; st.hoverT = now; st.dwelt = false; }
-    if (HP.on && HP.mode === 'pinned' && target && target.closest('#hpal')) HP.until = now + 6000;
-    const r = pinchRatio(P);
-    // ✌ 比 YA 上下移動：調筆刷大小
-    if (!st.down && isVee(P)){
-      if (!st.vee) st.vee = {y0:py, w0:S.w};
-      setSize(st.vee.w0 + (st.vee.y0 - py) / 6);
-    } else st.vee = null;
-    if (!st.down && r < PINCH_DOWN){
-      st.down = true; st.target = target;
-      if (target && target.type === 'range'){ st.mode = 'slider'; sliderFrom(target, px, py); }
-      else if (target){ st.mode = 'click'; target.click(); afterPick(target); }
-      else if (onCanvas){ const [lx, ly] = clientToLogical(px, py); st.mode = beginStroke(key, lx, ly) ? 'draw' : 'none'; }
-      else st.mode = 'none';
-    } else if (st.down && r > PINCH_UP){
-      if (st.mode === 'draw') endStroke(key);
-      st.down = false; st.mode = null;
-    } else if (st.down){
-      if (st.mode === 'draw'){ const [lx, ly] = clientToLogical(px, py); moveStroke(key, Math.max(0, Math.min(W, lx)), ly); }
-      else if (st.mode === 'slider') sliderFrom(st.target, px, py);
-    }
-    // 停留一秒也能選取（不用捏）
-    let prog = 0;
-    if (!st.down && target && target.type !== 'range' && !st.dwelt){
-      prog = Math.min(1, (now - st.hoverT) / DWELL);
-      if (prog >= 1){ st.dwelt = true; target.click(); afterPick(target); prog = 0; }
-    }
-    const sz = onCanvas && !st.down ? Math.max(18, S.w * 1.6 * innerHeight / H) : 44;
-    dot.style.left = px + 'px'; dot.style.top = py + 'px';
-    if (!st.down){ dot.style.width = dot.style.height = sz + 'px'; dot.style.margin = `${-sz/2}px 0 0 ${-sz/2}px`; } else dot.style.width = dot.style.height = dot.style.margin = '';
-    dot.style.setProperty('--c', S.color === 'white' ? '#fff' : COLORS[S.color].hex);
-    dot.style.setProperty('--p', prog);
-    dot.dataset.n = st.vee ? `大小 ${S.w}` : '手 ' + (i + 1);
-    dot.classList.add('on'); dot.classList.toggle('down', st.down); dot.classList.toggle('dwell', prog > 0);
+  const palm = dist(P[0], P[9]) || 1, gap = dist(P[4], P[8]) / palm;
+  const curled = [8, 12, 16, 20].filter(i => dist(P[0], P[i]) < palm * 1.15).length;
+  const pinch = curled < 4 && (st.down ? gap < PINCH_UP : gap < PINCH_DOWN && age > 2); // 握拳不算捏合
+  // 沒捏的時候游標在食指尖（像用手指指），捏住時在兩指中間（筆尖）
+  let px = pinch ? (P[4][0] + P[8][0]) / 2 : P[8][0], py = pinch ? (P[4][1] + P[8][1]) / 2 : P[8][1];
+  st.x = px; st.y = py; st.seen = true;
+  const el = document.elementFromPoint(px, py);
+  const target = el && el.closest ? el.closest('#hpal button, #palette button, #palette input, #bar button, #compact button') : null;
+  const onCanvas = el === cv;
+  const hov = st.down && st.mode === 'slider' ? st.target : target;
+  if (st.hover !== hov){ clearHover(); if (hov) hov.classList.add('hhover'); st.hover = hov; st.hoverT = now; st.dwelt = false; }
+  if (!st.down && pinch){
+    st.down = true; st.target = target;
+    if (target && target.type === 'range'){ st.mode = 'slider'; sliderFrom(target, px, py); }
+    else if (target){ st.mode = 'click'; target.click(); afterPick(target); }
+    else if (onCanvas){ const [lx, ly] = clientToLogical(px, py); st.mode = beginStroke(key, lx, ly) ? 'draw' : 'none'; }
+    else st.mode = 'none';
+  } else if (st.down && !pinch){
+    if (st.mode === 'draw') endStroke(key);
+    st.down = false; st.mode = null;
+  } else if (st.down){
+    if (st.mode === 'draw'){ const [lx, ly] = clientToLogical(px, py); moveStroke(key, Math.max(0, Math.min(W, lx)), ly); }
+    else if (st.mode === 'slider') sliderFrom(st.target, px, py);
   }
+  let prog = 0; // 停留一秒也能選取
+  if (!st.down && target && target.type !== 'range' && !st.dwelt){
+    prog = Math.min(1, (now - st.hoverT) / DWELL);
+    if (prog >= 1){ st.dwelt = true; target.click(); afterPick(target); prog = 0; }
+  }
+  const sz = onCanvas && !st.down ? Math.max(18, S.w * 1.6 * innerHeight / H) : 44;
+  dot.style.left = px + 'px'; dot.style.top = py + 'px';
+  if (!st.down){ dot.style.width = dot.style.height = sz + 'px'; dot.style.margin = `${-sz/2}px 0 0 ${-sz/2}px`; } else dot.style.width = dot.style.height = dot.style.margin = '';
+  dot.style.setProperty('--c', S.color === 'white' ? '#fff' : COLORS[S.color].hex);
+  dot.style.setProperty('--p', prog);
+  dot.dataset.n = '畫畫手';
+  dot.classList.add('on'); dot.classList.toggle('down', st.down); dot.classList.toggle('dwell', prog > 0);
   if (!CAM.on) render();
 }
-function afterPick(el){ // 固定式色輪選完顏色或材質就收起
-  if (HP.on && HP.mode === 'pinned' && el.closest('#hpal') && !el.classList.contains('hpz')){ showHP(false); HP.mode = null; }
+function setCtrl(side){
+  S.ctrl = side;
+  const t = side === 'left' ? '左手調色・右手畫' : '右手調色・左手畫';
+  $('bHandTxt').textContent = t; $('camHand').textContent = t;
+  try { localStorage.setItem('kd-ctrl', side); } catch (e) {}
+}
+$('bHand').onclick = () => { setCtrl(S.ctrl === 'left' ? 'right' : 'left'); toast(`已改成：${$('bHandTxt').textContent}`); };
+function afterPick(el){
   toast(`${COLORS[S.color].name}・${COLORS[S.color].inst}／${MATS[S.mat].name}／大小 ${S.w}`);
 }
 function drawCamBg(){ // 淡淡的鏡中影
@@ -940,6 +967,8 @@ function drawHandsOnCanvas(){ // 手的骨架
     ctx.save(); ctx.strokeStyle = i === HP.owner ? 'rgba(90,140,255,.55)' : 'rgba(40,32,26,.45)'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath();
     for (const [a, b] of BONES){ ctx.moveTo(P[a][0]*k, P[a][1]*k); ctx.lineTo(P[b][0]*k, P[b][1]*k); }
     ctx.stroke();
+    const lab = (CAM.sides[i] === S.ctrl ? '🎨 調色手' : '✍️ 畫畫手') + (CAM.sides[i] === 'left' ? '（左）' : '（右）');
+    ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(29,27,24,.8)'; ctx.fillText(lab, P[0][0]*k, P[0][1]*k + 26);
     ctx.fillStyle = 'rgba(40,32,26,.55)'; for (const p of P){ ctx.beginPath(); ctx.arc(p[0]*k, p[1]*k, 4, 0, Math.PI*2); ctx.fill(); }
     ctx.restore();
   });
@@ -980,7 +1009,7 @@ function camStop(){
   CAM.on = false;
   if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop()); CAM.stream = null;
   $('camHelp').classList.remove('on'); $('bCam').classList.remove('on');
-  showHP(false); HP.mode = null; HP.owner = -1;
+  showHP(false); HP.owner = -1;
   onHands([]);
 }
 function camLoop(){
@@ -988,7 +1017,7 @@ function camLoop(){
   const vid = $('camv');
   if (vid.readyState >= 2 && vid.currentTime !== CAM.last){
     CAM.last = vid.currentTime;
-    try { const r = CAM.lm.detectForVideo(vid, performance.now()); onHands(r.landmarks || []); } catch (e) {}
+    try { const r = CAM.lm.detectForVideo(vid, performance.now()); onHands(r.landmarks || [], performance.now(), (r.handedness || r.handednesses || []).map(h => h && h[0] && h[0].categoryName)); } catch (e) {}
   }
   if (!S.playing) render();
   requestAnimationFrame(camLoop);
@@ -1277,11 +1306,12 @@ addEventListener('keydown', e => {
 });
 addEventListener('resize', fit);
 
-buildTasks(); buildSyl(); setColor('yellow'); setSize(10); syncPanel(); fit(); openStart();
+buildTasks(); buildSyl(); setColor('yellow'); setSize(10);
+try { setCtrl(localStorage.getItem('kd-ctrl') === 'right' ? 'right' : 'left'); } catch (e) { setCtrl('left'); } syncPanel(); fit(); openStart();
 
 // 測試介面：只有本機且帶 ?test 才開放
 if (/[?&]test\b/.test(location.search) && /^(localhost|127\.0\.0\.1|)$/.test(location.hostname)){
-  window.__kd = {S, onHands, CAM, HP, setMat, setSize, MATS, NOTES, SONGS, EXAMPLES, targets, compileAll, compileShape, coverage, loadExample, setSong, play, stop, cols, colX, colW, bandY, bandOfY, triad, classify, finishStroke, zoneOf};
+  window.__kd = {S, onHands, CAM, HP, setCtrl, setMat, setSize, MATS, NOTES, SONGS, EXAMPLES, targets, compileAll, compileShape, coverage, loadExample, setSong, play, stop, cols, colX, colW, bandY, bandOfY, triad, classify, finishStroke, zoneOf};
 }
 </script>
 </body>
